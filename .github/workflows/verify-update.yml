@@ -3,11 +3,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Self-hosted only. Manual runs only (no pull_request, issue or comment triggers), and only by the owner.
+concurrency:
+  group: unicorn-downloads-runner
+  cancel-in-progress: false
 jobs:
   verify:
-    runs-on: windows-latest
+    if: github.repository_owner == 'SensoredRooster' && github.actor == 'SensoredRooster'
+    runs-on: [self-hosted, windows, x64, unicorn-downloads]
     timeout-minutes: 15
     steps:
+      - name: Clear files left by earlier runs
+        shell: pwsh
+        run: Remove-Item qa -Recurse -Force -ErrorAction SilentlyContinue
       - uses: actions/setup-node@v6
         with:
           node-version: '22'

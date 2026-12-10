@@ -13,11 +13,19 @@ on:
         required: true
 permissions:
   contents: write
+# Self-hosted only. Manual runs only (no pull_request, issue or comment triggers), and only by the owner.
+concurrency:
+  group: unicorn-downloads-runner
+  cancel-in-progress: false
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    if: github.repository_owner == 'SensoredRooster' && github.actor == 'SensoredRooster'
+    runs-on: [self-hosted, windows, x64, unicorn-downloads]
     timeout-minutes: 10
     steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.11'
       - name: Download and verify release files only
         env:
           ARTIFACT_URL: ${{ inputs.artifact_url }}
@@ -25,7 +33,10 @@ jobs:
           VERSION: ${{ inputs.version }}
         shell: python
         run: |
-          import os,re,hashlib,urllib.request,urllib.parse,zipfile,pathlib
+          import os,re,hashlib,urllib.request,urllib.parse,zipfile,pathlib,shutil
+          # Self-hosted runners keep files between runs, so work in a fresh folder under RUNNER_TEMP.
+          work=pathlib.Path(os.environ['RUNNER_TEMP'])/'unicorn-publish'
+          shutil.rmtree(work,ignore_errors=True);work.mkdir(parents=True);os.chdir(work)
           version=os.environ['VERSION']
           assert re.fullmatch(r'\d+\.\d+\.\d+-preview\.\d+',version)
           url=os.environ['ARTIFACT_URL'];u=urllib.parse.urlsplit(url)
@@ -49,4 +60,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: gh release create "v$VERSION" release/* --repo SensoredRooster/Unicorn-Downloads --title "Unicorn $VERSION" --notes "Windows preview. Install over your existing version. Private model connection files are distributed separately." --latest
+        shell: pwsh
+        run: |
+          if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'GitHub CLI (gh) is not installed on this runner' }
+          $files = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'unicorn-publish/release') -File).FullName
+          gh release create "v$env:VERSION" @files --repo SensoredRooster/Unicorn-Downloads --title "Unicorn $env:VERSION" --notes "Windows preview. Install over your existing version. Private model connection files are distributed separately." --latest
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
